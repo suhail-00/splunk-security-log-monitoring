@@ -1,0 +1,121 @@
+<dashboard version="1.1" theme="dark">
+  <label>Security Monitoring Dashboard</label>
+  <description>Splunk-based security log monitoring: SSH and Windows detections</description>
+  <fieldset submitButton="false">
+    <input type="time" token="tr">
+      <label>Time range</label>
+      <default><earliest>-7d@h</earliest><latest>now</latest></default>
+    </input>
+  </fieldset>
+
+  <row>
+    <panel>
+      <title>Failed SSH Logins</title>
+      <single>
+        <search><query>index=security_logs sourcetype=linux_secure "Failed password" | stats count</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Unique Attacker IPs</title>
+      <single>
+        <search><query>index=security_logs sourcetype=linux_secure "Failed password" | rex "from (?&lt;src_ip&gt;\d+\.\d+\.\d+\.\d+)" | stats dc(src_ip) AS attackers</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+      </single>
+    </panel>
+    <panel>
+      <title>Compromised Accounts</title>
+      <single>
+        <search><query>index=security_logs sourcetype=linux_secure ("Failed password" OR "Accepted password") | rex "from (?&lt;src_ip&gt;\d+\.\d+\.\d+\.\d+)" | eval status=if(searchmatch("Accepted"),"success","failure") | stats count(eval(status="failure")) AS failures count(eval(status="success")) AS successes by src_ip | where failures&gt;=10 AND successes&gt;=1 | stats count</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Windows Failed Logons</title>
+      <single>
+        <search><query>index=security_logs sourcetype=WinEventLog:Security EventCode=4625 | stats count</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0xf8be34"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Failed SSH Logins Over Time</title>
+      <chart>
+        <search><query>index=security_logs sourcetype=linux_secure "Failed password" | timechart span=1h count</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="charting.chart">column</option>
+        <option name="charting.legend.placement">none</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Top Attacking IPs</title>
+      <chart>
+        <search><query>index=security_logs sourcetype=linux_secure "Failed password" | rex "from (?&lt;src_ip&gt;\d+\.\d+\.\d+\.\d+)" | stats count by src_ip | sort -count | head 10</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.legend.placement">none</option>
+      </chart>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Attack Origin Map</title>
+      <map>
+        <search><query>index=security_logs sourcetype=linux_secure "Failed password" | rex "from (?&lt;src_ip&gt;\d+\.\d+\.\d+\.\d+)" | iplocation src_ip | geostats count</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="height">380</option>
+      </map>
+    </panel>
+    <panel>
+      <title>Targeted Usernames</title>
+      <chart>
+        <search><query>index=security_logs sourcetype=linux_secure "Failed password" | rex "for (invalid user )?(?&lt;user&gt;\S+) from" | stats count by user | sort -count</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="charting.chart">pie</option>
+        <option name="height">380</option>
+      </chart>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Compromise Indicator: Success After Brute Force</title>
+      <table>
+        <search><query>index=security_logs sourcetype=linux_secure ("Failed password" OR "Accepted password") | rex "from (?&lt;src_ip&gt;\d+\.\d+\.\d+\.\d+)" | eval status=if(searchmatch("Accepted"),"success","failure") | stats count(eval(status="failure")) AS failures count(eval(status="success")) AS successes by src_ip | where failures&gt;=10 AND successes&gt;=1</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+      </table>
+    </panel>
+    <panel>
+      <title>Sudo Activity (Privilege Escalation)</title>
+      <table>
+        <search><query>index=security_logs sourcetype=linux_secure sudo "USER=root" | rex "sudo:\s+(?&lt;sudo_user&gt;\S+) .*COMMAND=(?&lt;command&gt;.*)" | table _time sudo_user command</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="count">10</option>
+      </table>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Windows Failed Logons Over Time</title>
+      <chart>
+        <search><query>index=security_logs sourcetype=WinEventLog:Security EventCode=4625 | timechart span=1h count</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="charting.chart">column</option>
+        <option name="charting.legend.placement">none</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Windows Security Events by Type</title>
+      <chart>
+        <search><query>index=security_logs sourcetype=WinEventLog:Security | stats count by EventCode | sort -count | head 10</query><earliest>$tr.earliest$</earliest><latest>$tr.latest$</latest></search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.legend.placement">none</option>
+      </chart>
+    </panel>
+  </row>
+</dashboard>

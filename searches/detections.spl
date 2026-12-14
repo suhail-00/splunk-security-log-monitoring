@@ -1,0 +1,42 @@
+# Security Log Monitoring - detection searches (run with time range "Last 7 days")
+
+# 1  Failed SSH logins over time                       (MITRE T1110)
+index=security_logs sourcetype=linux_secure "Failed password" | timechart span=1h count
+
+# 2  Top attacking IPs                                  (T1110)
+index=security_logs sourcetype=linux_secure "Failed password"
+| rex "from (?<src_ip>\d+\.\d+\.\d+\.\d+)"
+| stats count by src_ip
+| sort -count
+
+# 3  Brute force: 10+ failures from one IP in 5 min     (T1110.001)
+index=security_logs sourcetype=linux_secure "Failed password"
+| rex "from (?<src_ip>\d+\.\d+\.\d+\.\d+)"
+| bin _time span=5m
+| stats count by _time, src_ip
+| where count>=10
+
+# 4  Most targeted usernames                            (T1110.003)
+index=security_logs sourcetype=linux_secure "Failed password"
+| rex "for (invalid user )?(?<user>\S+) from"
+| stats count by user
+| sort -count
+
+# 5  Successful login after brute force                 (T1078)
+index=security_logs sourcetype=linux_secure ("Failed password" OR "Accepted password")
+| rex "from (?<src_ip>\d+\.\d+\.\d+\.\d+)"
+| eval status=if(searchmatch("Accepted"),"success","failure")
+| stats count(eval(status="failure")) AS failures count(eval(status="success")) AS successes by src_ip
+| where failures>=10 AND successes>=1
+
+# 6  Privilege escalation through sudo                  (T1548.003)
+index=security_logs sourcetype=linux_secure sudo "USER=root"
+| rex "sudo:\s+(?<sudo_user>\S+) .*COMMAND=(?<command>.*)"
+| table _time sudo_user command
+
+# 7  Windows failed logons, Event 4625                  (T1110)
+index=security_logs sourcetype=WinEventLog:Security EventCode=4625 | timechart span=1h count
+
+# 8  Privileged logons and account changes              (T1078, T1136)
+index=security_logs sourcetype=WinEventLog:Security EventCode IN (4672,4720,4732)
+| stats count by EventCode
